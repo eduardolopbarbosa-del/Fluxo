@@ -34,5 +34,5 @@ export async function GET(req: NextRequest) {
   const s = await sb.from("user_settings").select("user_id");
   const outros = (s.data ?? []).filter((r) => r.user_id !== g.user.id).length;
   out.isolamento_config = s.error ? `erro: ${s.error.message}` : outros ? `FALHA: vê ${outros} conta(s) de outras pessoas` : `ok (só a sua: ${(s.data ?? []).length} linha)`;
-  return NextResponse.json(out);
+  return NextResponse.json(out, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "private, no-store" } });
 }
