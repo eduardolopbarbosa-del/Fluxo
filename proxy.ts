@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/auth/callback"];
+const PUBLIC = ["/login", "/auth/callback", "/manifest.webmanifest"];
 
 // Renova a sessão em toda navegação e manda quem não está logado para /login.
 export async function proxy(request: NextRequest) {
@@ -31,4 +31,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|svg|ico|webp)$).*)"] };
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|svg|ico|webp|webmanifest)$).*)"] };
