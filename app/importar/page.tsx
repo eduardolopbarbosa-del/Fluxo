@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { Brand } from "../components";
 
 type Cfg = { contasFixas?: unknown[]; regras?: unknown[]; aportes?: unknown[]; planejamento?: Record<string, unknown> };
@@ -49,7 +48,7 @@ export default function Importar() {
         )}
         {msg && <div className={`msg ${msg.t}`}>{msg.m}</div>}
         <button className="btn" disabled={!cfg || busy} onClick={salvar}>{busy ? "Salvando…" : "Importar para minha conta"}</button>
-        <Link href="/" className="btn ghost">Voltar</Link>
+        <a href="/painel" className="btn ghost">Voltar para o app</a>
       </div>
     </main>
   );

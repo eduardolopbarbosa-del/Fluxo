@@ -1,0 +1,230 @@
+import "server-only";
+import { pierre } from "@/lib/pierre";
+import type { Config } from "@/lib/config";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Any = any;
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const ws = (s: string) => s.replace(/\s+/g, " ").trim();
+const isUpper = (s: string) => /[A-Za-zÀ-ÿ]/.test(s) && s === s.toUpperCase();
+const isLower = (s: string) => /[A-Za-zÀ-ÿ]/.test(s) && s === s.toLowerCase();
+const title = (s: string) => s.toLowerCase().replace(/(^|[^a-zà-ÿ])([a-zà-ÿ])/g, (_, p, c) => p + c.toUpperCase());
+
+// Nome amigável da movimentação (mesmo do app original).
+// Fatura em largura fixa (ex.: "NOME DA LOJA          CIDADE        BRA"): nome nos 22 primeiros caracteres.
+const fixedWidth = (desc: string) => desc.length >= 36 && /\s[A-Z]{3}$/.test(desc.trimEnd());
+export function clean(desc: string): string {
+  const full = ws(desc);
+  let m = full.match(/^PIX ENVIADO (.+)/i); if (m) return "Pix para " + title(m[1]);
+  m = full.match(/^PIX RECEBIDO (.+)/i); if (m) return "Pix de " + title(m[1]);
+  const parts = desc.trim().split(/\s{2,}/);
+  let d = fixedWidth(desc) ? ws(desc.slice(0, 22)) : ws(parts.length > 1 && parts[0].length >= 3 ? parts[0] : desc);
+  const rules: [RegExp, string][] = [[/^UBER.*/i, "Uber"], [/^DL\s+UBERRIDES.*/i, "Uber"], [/^99\*?$/i, "99"], [/^IFD\*?\s?IFOOD CLUB/i, "iFood Club"], [/^IFD\*?\s?iFood/i, "iFood"],
+    [/^PAGAMENTO (DE FATURA|CARTAO CREDITO|ON LINE).*/i, "Pagamento da fatura"], [/^LIQUIDO DE VENCIMENTO.*/i, "Salário"], [/^APPLE\.COM\/BILL/i, "Apple"], [/^GOOGLE\*?PLAY/i, "Google Play"],
+    [/^RESGATE CDB\/RDB/i, "Resgate CDB"], [/^APLICACAO CDB\/RDB/i, "Aplicação CDB"], [/^SHEIN.*/i, "Shein"], [/^SHOPEE.*/i, "Shopee"], [/^ANTHROPIC.*/i, "Claude (Anthropic)"],
+    [/^WELLHUB.*/i, "Wellhub"], [/^IOF INTERNACIONAL/i, "IOF internacional"], [/^TIM\*TIM/i, "TIM"], [/^INDITEX.*/i, "Zara (Inditex)"]];
+  for (const [re, out] of rules) if (re.test(d)) return out;
+  m = d.match(/^IFD\*?\s?(.+)/i); if (m) return "iFood · " + title(m[1]);
+  m = d.match(/^DEBITO VISA ELECTRON BRASIL \d+\/\d+ (.+)/i); if (m) d = m[1];
+  return isUpper(d) || isLower(d) ? title(d) : d;
+}
+
+// Categoria quando o Pierre não manda nenhuma.
+const CAT_FALLBACK: [RegExp, string][] = [[/ANTHROPIC|OPENAI|NETFLIX|SPOTIFY|APPLE\.COM|GOOGLE\*/i, "Assinaturas"], [/WELLHUB|GYMPASS|SMARTFIT|ACADEMIA/i, "Academia"],
+  [/MERCADO ?LIVRE|SHOPEE|AMAZON|SHEIN|ALIEXPRESS/i, "Compras online"], [/TICKET|SYMPLA|INGRESSO/i, "Lazer"], [/UBER|99APP|^99/i, "Táxi e transporte privado urbano"], [/IFD\*|IFOOD/i, "Delivery de alimentos"]];
+
+// ---------- regras do usuário (config) ----------
+type Regra = { nome?: string; se?: Record<string, Any>; entao?: Record<string, Any> };
+function compileRegras(cfg: Config) {
+  return ((cfg.regras ?? []) as Regra[]).map((r) => {
+    const se = r.se ?? {};
+    let texto: RegExp | null = null, cat: RegExp | null = null;
+    try { texto = se.texto ? new RegExp(se.texto, "i") : null; cat = se.categoria ? new RegExp(se.categoria, "i") : null; } catch { return null; }
+    return { se, entao: r.entao ?? {}, texto, cat };
+  }).filter(Boolean) as { se: Record<string, Any>; entao: Record<string, Any>; texto: RegExp | null; cat: RegExp | null }[];
+}
+
+// o: objeto com n, raw, v, e categoria em "c" (movimentação) ou "cat" (item de fatura/parcela)
+function aplicar(o: Any, regras: ReturnType<typeof compileRegras>, ajustes: Record<string, Any>) {
+  const ck = "c" in o ? "c" : "cat";
+  if (o.id && ajustes[o.id]) { const a = ajustes[o.id]; if (a.tipo) o.k = a.tipo; if (a.categoria) o[ck] = a.categoria; }
+  for (const r of regras) {
+    const s = r.se, alvo = `${o.raw ?? ""} ${o.n ?? ""}`, v = Math.abs(o.v ?? o.parc ?? 0);
+    if (r.texto && !r.texto.test(alvo)) continue;
+    if (r.cat && !r.cat.test(String(o[ck] ?? ""))) continue;
+    if (s.conta && o.a !== undefined && o.a !== s.conta) continue;
+    if (s.tipo && o.k !== undefined && o.k !== s.tipo) continue;
+    if (typeof s.valor === "number" && Math.abs(v - s.valor) > (s.tolerancia ?? 0.01)) continue;
+    if (typeof s.valorMaiorQue === "number" && !(v > s.valorMaiorQue)) continue;
+    if (typeof s.valorAte === "number" && !(v <= s.valorAte)) continue;
+    if (!r.texto && !r.cat && !s.conta && !s.tipo) continue; // regra vazia não vale
+    const e = r.entao;
+    if (e.nome) o.n = e.nome;
+    if (e.categoria) o[ck] = e.categoria;
+    if (e.sub) o.sc = e.sub;
+    if (e.tipo && o.k !== undefined) o.k = e.tipo;
+    if (typeof e.fator === "number" && typeof o.v === "number" && o.k === "gasto") { o.v = r2(o.v * e.fator); o.s = true; }
+  }
+  return o;
+}
+
+// ---------- leitura do Pierre ----------
+async function fetchAll(key: string, start: string, end: string) {
+  const [accounts, balance, inst, bills, bill, tx] = await Promise.all([
+    pierre<Any>(key, "get-accounts"), pierre<Any>(key, "get-balance"), pierre<Any>(key, "get-installments").catch(() => ({ data: {} })),
+    pierre<Any>(key, "get-bills").catch(() => ({ data: [] })), pierre<Any>(key, "get-bill").catch(() => ({ data: { accounts: [] } })),
+    pierre<Any>(key, `get-transactions?startDate=${start}&endDate=${end}`),
+  ]);
+  return { accounts, balance, inst, bills, bill, tx };
+}
+
+function txRows(raw: Any, cardName: string, bank2: boolean, excl: RegExp | null, soCartao = false) {
+  const accs: Any[] = raw.accounts.data ?? [];
+  const credit = new Set(accs.filter((a) => a.type === "CREDIT").map((a) => a.id));
+  const upd = String(raw.tx.timestamp ?? new Date().toISOString()).slice(0, 10);
+  const out: Any[] = [];
+  for (const x of [...(raw.tx.data ?? [])].sort((a: Any, b: Any) => a.date.localeCompare(b.date))) {
+    const isCard = x.account_type === "CREDIT" || credit.has(x.account_id);
+    if (x.date.slice(0, 10) > upd || (soCartao && !isCard)) continue;
+    const a = x.amount as number; let cat = x.category as string | null; let k: string; let v: number;
+    if (isCard) { k = a > 0 ? "gasto" : "interno"; v = a; cat = k === "interno" ? "Pagamento de cartão de crédito" : cat || "Outros"; }
+    else {
+      v = -a;
+      if (a < 0) { k = ["Transferência mesma titularidade", "Pagamento de cartão de crédito", "Investimentos"].includes(cat ?? "") ? "interno" : "gasto"; cat = cat || "Pix enviado"; }
+      else { k = ["Renda fixa", "Transferência mesma titularidade"].includes(cat ?? "") ? "interno" : "entrada"; cat = cat || "Outras entradas"; }
+    }
+    if (cat === "Transferência - PIX") cat = "Pix recebido";
+    if (cat === "Transferências" && k === "gasto") cat = "Pix enviado";
+    if (excl && excl.test(x.description) && isCard) { /* compra cancelada: mantém no extrato */ }
+    const cc = x.credit_card_data ?? {};
+    const desc = String(x.description);
+    const row: Any = { id: x.id, iso: cc.purchaseDate || x.date, raw: ws(x.description), in: cc.installmentNumber ? [cc.installmentNumber, cc.totalInstallments] : null,
+      d: x.date.slice(0, 10), n: clean(x.description), c: cat, v: r2(v), a: isCard ? cardName : "Conta", k, p: x.status === "PENDING", s: false };
+    if (isCard && fixedWidth(desc)) row.city = title(ws(desc.slice(22, 35))) || undefined;
+    if (isCard && k === "gasto" && (!x.category || cat === "Outros")) { const f = CAT_FALLBACK.find(([re]) => re.test(desc)); if (f) row.c = f[1]; }
+    if (!isCard && bank2) row.b = 2;
+    out.push(row);
+  }
+  return out;
+}
+
+function cardInfo(raw: Any) {
+  const gb = raw.bill?.data?.accounts?.[0];
+  if (!gb) return null;
+  const limit = gb.credit_limit ?? 0, avail = gb.available_credit_limit ?? 0;
+  const bills = (raw.bills?.data ?? []).filter((b: Any) => Number(b.totalAmount) > 0).slice(0, 4)
+    .map((b: Any) => ({ due: String(b.dueDate).slice(0, 10), close: String(b.billClosingDate).slice(0, 10), tot: Number(b.totalAmount) }));
+  const items = (gb.transactions ?? []).map((t: Any) => ({ id: t.id, n: clean(t.description), raw: ws(t.description), v: t.amount, d: String(t.date).slice(0, 10), iso: t.date,
+    num: t.installmentNumber ?? null, tot: t.totalInstallments ?? null, kind: t.kind, cat: t.category }));
+  return { label: gb.name ?? "", limit, avail, used: gb.used_credit_limit ?? r2(limit - avail), cur: gb.current_bill_amount ?? null,
+    due: String(gb.due_date ?? "").slice(0, 10), closeNext: String(gb.closing_date ?? "").slice(0, 10), closingDay: gb.closing_day ?? 28, bills, items };
+}
+
+function installments(raw: Any, closing: number, excl: RegExp | null) {
+  const ins: Any[] = [], sched: Record<string, Any[]> = {};
+  for (const c of raw.inst?.data?.purchasesByCard ?? []) for (const p of c.purchases ?? []) {
+    if ((excl && excl.test(p.description)) || p.amountRemaining <= 0) continue;
+    const nxt = (p.installments ?? []).find((i: Any) => !i.isPaid)?.dueDate?.slice(0, 10) ?? null;
+    ins.push({ n: clean(p.description), raw: ws(p.description), tot: p.totalAmount, parc: p.installmentValue, pagas: p.installmentsPaid, n_tot: p.totalInstallments, rest: p.amountRemaining, next: nxt });
+    for (const x of p.installments ?? []) {
+      if (x.isPaid) continue;
+      const y = +x.dueDate.slice(0, 4), m = +x.dueDate.slice(5, 7), d = +x.dueDate.slice(8, 10);
+      let mm = m + (d > closing ? 2 : 1); const yy = y + Math.floor((mm - 1) / 12); mm = ((mm - 1) % 12) + 1;
+      const key = `${yy}-${String(mm).padStart(2, "0")}`;
+      (sched[key] ??= []).push({ n: clean(p.description), raw: ws(p.description), v: x.amount, num: x.installmentNumber, tot: x.totalInstallments });
+    }
+  }
+  return { ins, sched, summ: { totalAmountRemaining: r2(ins.reduce((s, i) => s + i.rest, 0)), totalPurchases: ins.length, totalInstallmentsRemaining: ins.reduce((s, i) => s + i.n_tot - i.pagas, 0) } };
+}
+
+const bankName = (accs: Any[]) => String(accs.find((a) => a.connectorName)?.connectorName ?? "Banco").replace(/^Banco\s+|\s+(Pessoa Física|PF)$/g, "").trim();
+const shortLabel = (lbl: string, bank: string) => lbl.replace(new RegExp(bank.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), "").trim() || "Cartão";
+
+// Assinaturas recorrentes no cartão (só quando a pessoa ainda não tem contas fixas).
+function detectarAssinaturas(tx: Any[]) {
+  const hoje = new Date(), grupos: Record<string, Any[]> = {};
+  for (const t of tx) {
+    if (t.k !== "gasto" || !["Cartão", "Inter"].includes(t.a) || t.in || t.v <= 0 || /IOF/i.test(t.raw)) continue;
+    const ch = t.n.toUpperCase().replace(/\d+/g, "").replace(/[^A-Z ]/g, "").trim().slice(0, 18);
+    if (ch) (grupos[ch] ??= []).push(t);
+  }
+  const faixas: [string, Any[]][] = [];
+  for (const [ch, ts] of Object.entries(grupos)) for (const t of [...ts].sort((a, b) => a.v - b.v)) {
+    const last = faixas[faixas.length - 1];
+    if (last && last[0] === ch && t.v <= last[1][0].v * 1.12) last[1].push(t); else faixas.push([ch, [t]]);
+  }
+  const out: Any[] = [];
+  for (const [ch, ts] of faixas) {
+    const meses = new Set(ts.map((t) => t.iso.slice(0, 7)));
+    if (meses.size < 3 || ts.length !== meses.size) continue;
+    const ms = [...meses].map((m) => +m.slice(0, 4) * 12 + +m.slice(5, 7)).sort((a, b) => a - b);
+    if (ms[ms.length - 1] - ms[0] > ms.length) continue;
+    const dias = ts.map((t) => +t.iso.slice(8, 10)).sort((a, b) => a - b);
+    if (dias[dias.length - 1] - dias[0] > 5 && dias[0] + 31 - dias[dias.length - 1] > 5) continue;
+    const vals = ts.map((t) => t.v); if (Math.max(...vals) > Math.min(...vals) * 1.12) continue;
+    const nowM = hoje.getFullYear() * 12 + hoje.getMonth() + 1; if (nowM - ms[ms.length - 1] > 1) continue;
+    const ref = [...ts].sort((a, b) => a.iso.localeCompare(b.iso)).pop();
+    const w = ch.split(" ")[0];
+    out.push({ id: `auto-${ch.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20)}-${Math.trunc(ref.v)}`, n: ref.n, v: r2(ref.v), freq: "mensal",
+      start: `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}`, end: null, via: "cartao", card: ref.a === "Inter" ? "inter" : "san",
+      day: dias[Math.floor(dias.length / 2)], match: w.length >= 3 ? w : ch, amt: r2(ref.v), auto: true });
+  }
+  return out.sort((a, b) => b.v - a.v);
+}
+
+// Monta o objeto que o app (template) espera, só com as chaves e configurações do usuário.
+export async function buildData(keys: { slot: number; key: string }[], cfg: Config) {
+  const today = new Date();
+  const startD = new Date(today.getFullYear(), today.getMonth() - 4, 1);
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const end = iso(new Date(today.getTime() + 86400000));
+  const excl = cfg.ignorarParcelas?.length ? new RegExp(cfg.ignorarParcelas.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "i") : null;
+  const regras = compileRegras(cfg), ajustes = (cfg.ajustes ?? {}) as Record<string, Any>;
+
+  const k1 = keys.find((k) => k.slot === 1), k2 = keys.find((k) => k.slot === 2);
+  if (!k1) throw new Error("SEM_CHAVE");
+  const [r1, r2raw] = await Promise.all([fetchAll(k1.key, iso(startD), end), k2 ? fetchAll(k2.key, iso(startD), end).catch(() => null) : Promise.resolve(null)]);
+
+  const accs1: Any[] = r1.accounts.data ?? [];
+  const bank1 = bankName(accs1);
+  let tx = txRows(r1, "Cartão", false, excl);
+  const card = accs1.some((a) => a.type === "CREDIT") ? cardInfo(r1) : null;
+  const i1 = installments(r1, Number(card?.closingDay ?? 28), excl);
+  if (card) Object.assign(card, { sched: i1.sched, payM: card.due.slice(0, 7), label: shortLabel(card.label, bank1) });
+
+  let inter: Any = null, bank2: string | null = null, saldo2 = 0;
+  if (r2raw) {
+    const accs2: Any[] = r2raw.accounts.data ?? [];
+    bank2 = bankName(accs2);
+    const so = cfg.banco2SoCartao === true; // usar do 2º banco só o cartão
+    tx = [...tx, ...txRows(r2raw, "Inter", true, excl, so)].sort((a, b) => a.d.localeCompare(b.d));
+    saldo2 = so ? 0 : r2raw.balance?.data?.total_balance ?? 0;
+    if (accs2.some((a) => a.type === "CREDIT")) {
+      const c2 = cardInfo(r2raw);
+      if (c2) {
+        const i2 = installments(r2raw, Number(c2.closingDay ?? 28), excl);
+        inter = { ...c2, label: shortLabel(c2.label, bank2), bank: bank2, color: "#FF7A00", inst: i2.ins, instRest: i2.summ.totalAmountRemaining, sched: i2.sched, payM: c2.due.slice(0, 7) };
+      }
+    }
+  }
+
+  // regras do usuário em tudo: extrato, itens da fatura, parcelas e compromissos
+  tx.forEach((t) => aplicar(t, regras, ajustes));
+  for (const c of [card, inter]) if (c) {
+    c.items.forEach((t: Any) => aplicar(t, regras, ajustes));
+    Object.values(c.sched as Record<string, Any[]>).forEach((l) => l.forEach((t) => { t.n = aplicar({ ...t, cat: "" }, regras, ajustes).n; }));
+  }
+  i1.ins.forEach((t) => { t.n = aplicar({ ...t, cat: "" }, regras, ajustes).n; });
+  inter?.inst?.forEach((t: Any) => { t.n = aplicar({ ...t, cat: "" }, regras, ajustes).n; });
+
+  let accts = (cfg.contasFixas ?? []) as Any[];
+  if (!accts.length && cfg.assinaturasAuto !== false) accts = detectarAssinaturas(tx);
+
+  const saldo1 = r1.balance?.data?.total_balance ?? 0;
+  return {
+    bank1: { name: bank1 }, bank2: bank2 && !cfg.banco2SoCartao ? { name: bank2 } : null, accts, plan: cfg.planejamento ?? {}, planned: cfg.aportes ?? [], otherBills: [], manualInst: [],
+    inter, card, updated: r1.tx.timestamp ?? new Date().toISOString(), saldo: r2(saldo1 + saldo2), saldo1, saldo2,
+    fatura: card?.cur ?? 0, tx, inst: i1.ins, instSum: i1.summ, desc: cfg.descricoes ?? {},
+  };
+}

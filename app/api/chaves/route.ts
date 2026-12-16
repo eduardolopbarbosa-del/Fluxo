@@ -3,6 +3,7 @@ import { guard } from "@/lib/guard";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { encrypt } from "@/lib/crypto";
 import { checkKey, KEY_RE } from "@/lib/pierre";
+import { limparCache } from "@/lib/dados";
 
 // Salva/atualiza as chaves do Pierre do usuário logado (1 = banco principal, 2 = segundo banco, opcional).
 export async function POST(req: NextRequest) {
@@ -36,11 +37,13 @@ async function salvar(req: NextRequest) {
     banks[slot] = info.bank;
   }
   if (body.remove2) await admin.from("pierre_keys").delete().eq("user_id", g.user.id).eq("slot", 2);
+  await limparCache(g.user.id);
   return NextResponse.json({ ok: true, banks });
 }
 
 export async function DELETE(req: NextRequest) {
   const g = await guard(req); if (g.error) return g.error;
   await supabaseAdmin().from("pierre_keys").delete().eq("user_id", g.user.id);
+  await limparCache(g.user.id);
   return NextResponse.json({ ok: true });
 }

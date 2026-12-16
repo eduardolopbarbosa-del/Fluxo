@@ -26,7 +26,7 @@ export default function LoginForm() {
     if (mode === "entrar") {
       const { error } = await sb.auth.signInWithPassword({ email, password: senha });
       if (error) setMsg({ t: "err", m: ERRS[error.message] ?? error.message });
-      else { router.replace("/"); router.refresh(); }
+      else { location.href = "/painel"; }
     } else {
       if (senha.length < 8) { setMsg({ t: "err", m: "Use uma senha com pelo menos 8 caracteres." }); setBusy(false); return; }
       const { data, error } = await sb.auth.signUp({ email, password: senha, options: { emailRedirectTo: `${location.origin}/auth/callback` } });

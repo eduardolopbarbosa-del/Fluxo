@@ -10,6 +10,9 @@ export type Config = {
   ajustes?: Record<string, unknown>;
   ignorarParcelas?: string[];
   descricoes?: Record<string, string>;
+  assinaturasAuto?: boolean;
+  banco2SoCartao?: boolean;
+  prefs?: Record<string, unknown>;
   [k: string]: unknown;
 };
 

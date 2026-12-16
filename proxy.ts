@@ -24,8 +24,8 @@ export async function proxy(request: NextRequest) {
     const url = request.nextUrl.clone(); url.pathname = "/login"; url.search = "";
     return NextResponse.redirect(url);
   }
-  if (data.user && path === "/login") {
-    const url = request.nextUrl.clone(); url.pathname = "/"; url.search = "";
+  if (data.user && (path === "/login" || path === "/")) {
+    const url = request.nextUrl.clone(); url.pathname = "/painel"; url.search = "";
     return NextResponse.redirect(url);
   }
   return response;

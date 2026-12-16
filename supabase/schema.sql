@@ -31,3 +31,12 @@ create policy "dono le"     on public.user_settings for select to authenticated 
 create policy "dono cria"   on public.user_settings for insert to authenticated with check ((select auth.uid()) = user_id);
 create policy "dono altera" on public.user_settings for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "dono apaga"  on public.user_settings for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- 3) Cache dos dados do Pierre por usuário (para o app abrir rápido). Só o servidor acessa.
+create table if not exists public.user_cache (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  data jsonb not null,
+  fetched_at timestamptz not null default now()
+);
+alter table public.user_cache enable row level security;
+revoke all on public.user_cache from anon, authenticated;

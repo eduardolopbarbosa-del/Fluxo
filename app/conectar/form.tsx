@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { Brand } from "../components";
 
 type Meta = { slot: number; bank: string; key_last4: string };
@@ -21,7 +20,7 @@ export default function ConectarForm({ atual }: { atual: Meta[] }) {
     setBusy(false);
     if (!r.ok) { setErro(j.erro ?? "Algo deu errado."); return; }
     setKey1(""); setKey2("");
-    router.push("/"); router.refresh();
+    location.href = "/painel";
   }
 
   async function remover2() {
@@ -49,7 +48,7 @@ export default function ConectarForm({ atual }: { atual: Meta[] }) {
         {k2 && <button type="button" className="btn ghost" onClick={remover2} disabled={busy}>Desconectar {k2.bank}</button>}
         {erro && <div className="msg err">{erro}</div>}
         <button className="btn" disabled={busy || (!key1 && !key2)}>{busy ? "Testando a conexão…" : "Salvar e conectar"}</button>
-        {k1 && <Link href="/" className="btn ghost">Voltar</Link>}
+        {k1 && <a href="/painel" className="btn ghost">Voltar</a>}
       </form>
       <div className="card">
         <h2>Onde pego a chave?</h2>
