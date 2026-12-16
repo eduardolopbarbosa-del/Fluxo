@@ -4,6 +4,7 @@ import Link from "next/link";
 import { getUser } from "@/lib/supabase/server";
 import { keyMeta } from "@/lib/meta";
 import { resumo } from "@/lib/resumo";
+import { getConfig } from "@/lib/config";
 import { Brand } from "./components";
 import Acoes from "./acoes";
 
@@ -23,7 +24,7 @@ async function Inner() {
   const user = await getUser();
   if (!user) redirect("/login");
   if (!(await keyMeta(user.id)).length) redirect("/conectar");
-  const r = await resumo(user.id);
+  const [r, cfg] = await Promise.all([resumo(user.id), getConfig()]);
 
   return (
     <main className="wrap">
@@ -44,6 +45,10 @@ async function Inner() {
             </div>
           </div>
         ))}
+      </div>
+      <div className="card">
+        <div className="row"><h2>Suas configurações</h2><Link href="/importar" className="small">Importar</Link></div>
+        <p className="mut">{cfg.contasFixas || cfg.regras ? `${cfg.contasFixas?.length ?? 0} contas fixas · ${cfg.regras?.length ?? 0} regras de classificação · ${cfg.aportes?.length ?? 0} aportes · planejamento de ${Object.keys(cfg.planejamento ?? {}).length} mês(es)` : "Nenhuma configuração ainda. Importe um arquivo ou cadastre pelo app."}</p>
       </div>
       <div className="card">
         <h2>Em construção</h2>
