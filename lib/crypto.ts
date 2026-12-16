@@ -1,11 +1,13 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
 // AES-256-GCM. ENCRYPTION_KEY = 32 bytes em base64 (fica só nas variáveis do Vercel).
+// Aceita o valor com aspas ou espaços sobrando; se não for base64 de 32 bytes, deriva 32 bytes com SHA-256.
 function key() {
-  const k = Buffer.from(process.env.ENCRYPTION_KEY ?? "", "base64");
-  if (k.length !== 32) throw new Error("ENCRYPTION_KEY ausente ou inválida (precisa de 32 bytes em base64).");
-  return k;
+  const raw = (process.env.ENCRYPTION_KEY ?? "").trim().replace(/^['"]|['"]$/g, "").trim();
+  if (raw.length < 16) throw new Error("ENCRYPTION_KEY ausente ou curta demais.");
+  const b = Buffer.from(raw, "base64");
+  return b.length === 32 ? b : createHash("sha256").update(raw).digest();
 }
 
 export function encrypt(plain: string): string {
