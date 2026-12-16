@@ -19,7 +19,10 @@ export type Config = {
 // Lê as configurações do usuário logado (RLS garante que é só a dele).
 export async function getConfig(): Promise<Config> {
   const sb = await supabaseServer();
-  const { data } = await sb.from("user_settings").select("data").maybeSingle();
+  const { data: u } = await sb.auth.getUser();
+  if (!u.user) return {};
+  // Filtro explícito pelo usuário, além do RLS (dupla proteção).
+  const { data } = await sb.from("user_settings").select("data").eq("user_id", u.user.id).maybeSingle();
   return (data?.data as Config) ?? {};
 }
 
