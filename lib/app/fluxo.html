@@ -33,6 +33,9 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}
  transition:transform .52s cubic-bezier(.32,1.28,.48,1),width .52s cubic-bezier(.32,1.28,.48,1)}
 .phone.light .nav .ind{background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(235,239,248,.8));border-color:rgba(0,0,0,.06);box-shadow:inset 0 1px 0 #fff,0 4px 12px rgba(20,30,60,.12)}
 .nav .ind.moving{animation:lens .52s cubic-bezier(.3,.9,.4,1)}
+.nav{touch-action:none;user-select:none;-webkit-user-select:none}
+.nav .ind.drag{scale:1.12 1.06;transition:scale .2s cubic-bezier(.3,1.4,.5,1)!important;background:linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,.1));box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 8px 22px rgba(0,0,0,.3)}
+.nav button.hov{color:var(--ink)}
 @keyframes lens{0%{scale:1 1}35%{scale:1.14 .9}70%{scale:.98 1.03}100%{scale:1 1}}
 .nav button{position:relative;z-index:1;height:52px;border:0;background:none;display:grid;place-items:center;color:var(--mut);cursor:pointer;border-radius:24px;transition:color .3s ease,transform .18s ease;-webkit-tap-highlight-color:transparent}
 .nav button svg{transition:transform .35s cubic-bezier(.32,1.4,.5,1)}
@@ -354,14 +357,29 @@ function draw(reset,anim){phone.className='phone'+(S.theme==='light'?' light':''
  if(anim&&anim!=='expand')n.classList.add('a-'+anim);
  if(anim==='expand'){const o=phone.querySelector('[aria-expanded="true"]');if(o&&o.nextElementSibling)o.nextElementSibling.classList.add('opened')}
  placeInd()}
-let _indIdx=null;
+let _indIdx=null,_dragX=null;
 function placeInd(){const nav=phone.querySelector('.nav');if(!nav)return;const ind=nav.querySelector('.ind'),btns=[...nav.querySelectorAll('button')],i=btns.findIndex(b=>b.classList.contains('on'));if(i<0)return;
  const at=k=>{const b=btns[k];ind.style.width=b.offsetWidth+'px';ind.style.transform=`translateX(${b.offsetLeft}px)`};
+ if(_dragX!==null){ind.style.transition='none';ind.style.width=btns[i].offsetWidth+'px';ind.style.transform=`translateX(${_dragX}px)`;void ind.offsetWidth;ind.style.transition='';at(i);_dragX=null;_indIdx=i;return}
  if(_indIdx===null||_indIdx===i){ind.style.transition='none';at(i);void ind.offsetWidth;ind.style.transition='';_indIdx=i;return}
  ind.style.transition='none';at(_indIdx);void ind.offsetWidth;ind.style.transition='';at(i);ind.classList.remove('moving');void ind.offsetWidth;ind.classList.add('moving');_indIdx=i}
 addEventListener('resize',()=>{_indIdx=null;placeInd()});
+let _drag=null,_noClick=false;
+phone.addEventListener('pointerdown',e=>{const nav=e.target.closest('.nav');if(!nav||e.button>0)return;const ind=nav.querySelector('.ind'),btns=[...nav.querySelectorAll('button')],r=nav.getBoundingClientRect();
+ _drag={nav,ind,btns,r,x0:e.clientX,on:false,id:e.pointerId}});
+phone.addEventListener('pointermove',e=>{const d=_drag;if(!d||e.pointerId!==d.id)return;
+ if(!d.on){if(Math.abs(e.clientX-d.x0)<6)return;d.on=true;try{d.nav.setPointerCapture(d.id)}catch(_){}d.ind.classList.remove('moving');d.ind.classList.add('drag');d.ind.style.transition='none'}
+ const w=d.ind.offsetWidth,pad=6,x=Math.max(pad,Math.min(d.r.width-w-pad,e.clientX-d.r.left-w/2));d.ind.style.transform=`translateX(${x}px)`;d.x=x;
+ const c=x+w/2;d.btns.forEach(b=>b.classList.toggle('hov',c>=b.offsetLeft&&c<b.offsetLeft+b.offsetWidth))});
+const _endDrag=e=>{const d=_drag;_drag=null;if(!d||!d.on)return;_noClick=true;setTimeout(()=>_noClick=false,0);
+ d.ind.classList.remove('drag');d.btns.forEach(b=>b.classList.remove('hov'));
+ const c=d.x+d.ind.offsetWidth/2;let k=0,best=1e9;d.btns.forEach((b,i)=>{const m=Math.abs(b.offsetLeft+b.offsetWidth/2-c);if(m<best){best=m;k=i}});
+ const t=d.btns[k].dataset.tab,prev=S.tab,had=S.stack.length;_dragX=d.x;
+ if(t===prev&&!had){placeInd();return}
+ S.tab=t;S.stack=[];draw(true,t===prev?'pop':'tab')};
+phone.addEventListener('pointerup',_endDrag);phone.addEventListener('pointercancel',_endDrag);
 function ask(q){S.chat.push(['u',q],['a',reply(q)]);draw()}
-phone.addEventListener('click',e=>{const el=e.target.closest('[data-act],[data-go],[data-tab],[data-back]');if(!el)return;
+phone.addEventListener('click',e=>{if(_noClick&&e.target.closest('.nav'))return;const el=e.target.closest('[data-act],[data-go],[data-tab],[data-back]');if(!el)return;
  if(el.dataset.tab){const t=el.dataset.tab,prev=S.tab,had=S.stack.length;if(t===prev&&!had)return;S.tab=t;S.stack=[];return draw(true,t===prev?'pop':'tab')}
  if(el.dataset.go){S.stack.push({r:el.dataset.go,p:{c:el.dataset.c,w:el.dataset.w}});return draw(true,'push')}
  if('back' in el.dataset){S.stack.pop();return draw(true,'pop')}
