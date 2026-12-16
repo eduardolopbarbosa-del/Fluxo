@@ -71,14 +71,15 @@ input[type=range]{width:100%;accent-color:#3D6BFF;height:28px;background:transpa
 .note{font-size:12px;color:var(--mut2);text-align:center;margin:0}
 label.sl{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700}
 
-.glass-plus{position:relative;width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;cursor:pointer;color:#fff;
- background:linear-gradient(160deg,rgba(255,255,255,.26),rgba(255,255,255,.06) 55%,rgba(120,150,255,.14));
- border:1px solid rgba(255,255,255,.28);-webkit-backdrop-filter:blur(14px) saturate(170%);backdrop-filter:blur(14px) saturate(170%);
- box-shadow:inset 0 1px 1px rgba(255,255,255,.55),inset 0 -6px 12px rgba(80,110,255,.18),0 6px 18px rgba(0,0,0,.35);transition:transform .15s ease,background .2s ease}
-.glass-plus::before{content:"";position:absolute;top:3px;left:8px;right:8px;height:42%;border-radius:50% 50% 45% 45%/60% 60% 40% 40%;background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,0));pointer-events:none}
-.glass-plus svg{position:relative;filter:drop-shadow(0 1px 1px rgba(0,0,0,.3))}
-.glass-plus:hover{background:linear-gradient(160deg,rgba(255,255,255,.34),rgba(255,255,255,.1) 55%,rgba(120,150,255,.2))}
-.glass-plus:active{transform:scale(.92)}
+.glass-plus{position:relative;width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;cursor:pointer;color:#fff;overflow:hidden;
+ background:radial-gradient(120% 120% at 30% 15%,rgba(255,255,255,.42),rgba(255,255,255,.12) 45%,rgba(255,255,255,.05) 70%),rgba(160,185,255,.10);
+ border:1px solid rgba(255,255,255,.45);-webkit-backdrop-filter:blur(16px) saturate(180%) brightness(1.15);backdrop-filter:blur(16px) saturate(180%) brightness(1.15);
+ box-shadow:inset 0 1.5px 0 rgba(255,255,255,.75),inset 0 -1px 0 rgba(255,255,255,.25),inset 0 -10px 16px rgba(157,184,255,.22),0 8px 22px rgba(0,0,0,.35),0 0 0 .5px rgba(255,255,255,.08);transition:transform .18s cubic-bezier(.3,1.6,.5,1),background .2s ease}
+.glass-plus::before{content:"";position:absolute;top:2px;left:7px;right:7px;height:46%;border-radius:50%/60% 60% 40% 40%;background:linear-gradient(180deg,rgba(255,255,255,.65),rgba(255,255,255,0));pointer-events:none}
+.glass-plus::after{content:"";position:absolute;inset:0;border-radius:50%;background:linear-gradient(320deg,rgba(255,255,255,.28),transparent 35%);pointer-events:none}
+.glass-plus svg{position:relative;z-index:1;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.35))}
+.glass-plus:hover{background:radial-gradient(120% 120% at 30% 15%,rgba(255,255,255,.5),rgba(255,255,255,.16) 45%,rgba(255,255,255,.07) 70%),rgba(160,185,255,.14)}
+.glass-plus:active{transform:scale(.9)}
 .glass-plus:focus-visible{outline:2px solid #9DB8FF;outline-offset:2px}
 </style>
 </head>
@@ -224,7 +225,7 @@ const cartaoView=()=>{const cs=CARDS(),cd=cs.find(x=>x.k===S.card)||cs[0],c=cd.c
  const comp=c&&c.items?c.items.filter(i=>!i.num).map(i=>({id:i.id,d:i.d,n:i.n,c:(D.tx.find(t=>t.a===cd.acct&&t.d===i.d&&Math.abs(t.v-i.v)<.01)||{}).c||'Outros',v:i.v,a:cd.acct,k:'gasto'})).reverse():D.tx.filter(t=>t.a===cd.acct&&t.k==='gasto'&&t.d>=close).slice().reverse(),pa=c&&c.items?c.items.filter(i=>i.num).map(i=>({n:i.n,parc:i.v,num:i.num,n_tot:i.tot})):instDetail(curM(),cd.inst);
  const sanC=cs[0],sanClose=sanC.c&&sanC.c.bills.length?sanC.c.bills[0].close:'0000-00-00',sanComp=D.tx.filter(t=>t.a==='Cartão'&&t.k==='gasto'&&t.d>=sanClose);
  const PR=payRows(),tot=previsto();
- const row=(l,sub,v,dot)=>`<div class="row" style="font-size:13px;padding:7px 0;border-top:1px solid #1A1D26"><span style="display:flex;align-items:center;gap:6px">${dot?INTER_DOT(14):''}<span>${l} <span style="font-size:11px;color:#8E95A6">${sub}</span></span></span><b style="white-space:nowrap">${v}</b></div>`;
+ const row=(l,sub,v,dot)=>`<div class="row" style="font-size:13px;padding:7px 0;border-top:1px solid #1A1D26"><span style="display:flex;align-items:center;gap:6px;flex:1;min-width:0">${dot?INTER_DOT(14):''}<span>${l} <span style="font-size:11px;color:#8E95A6">${sub}</span></span></span><b style="white-space:nowrap;flex:none;width:86px;text-align:left;font-variant-numeric:tabular-nums">${v}</b></div>`;
  return `<div class="top"><h2>Cartões</h2><button class="ib" data-act="hide" aria-label="Mostrar ou ocultar valores">${ic('eye')}</button><button class="ib" data-go="contas" aria-label="Compromissos">${ic('calc')}</button></div>
 <div class="dark" style="gap:4px;padding:24px 22px;background:linear-gradient(160deg,#0B0D12,#152558)"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span style="font-size:14px;color:#9DB8FF;font-weight:700">Total para pagar no próximo mês</span><button class="glass-plus" data-go="conta" aria-label="Adicionar conta" title="Adicionar conta"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div><span class="num" style="font-size:44px;line-height:1.1;margin:4px 0 12px">${R3(tot)}</span>
 ${PR.map(r=>row(esc(r.l),r.sub,r.inBill?'—':(r.v<0?'− '+R(-r.v):R(r.v)),r.inter)).join('')}</div>
