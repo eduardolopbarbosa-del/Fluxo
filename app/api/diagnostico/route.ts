@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { guard } from "@/lib/guard";
-import { supabaseAdmin } from "@/lib/supabase/server";
+import { supabaseAdmin, supabaseServer } from "@/lib/supabase/server";
 import { encrypt, decrypt } from "@/lib/crypto";
 
 // Confere a configuração do servidor sem mostrar nenhum valor secreto. Só para usuário logado.
@@ -19,5 +19,14 @@ export async function GET(req: NextRequest) {
     const r = await fetch("https://pierre.finance/tools/api/get-accounts", { headers: { Authorization: "Bearer sk-teste" }, cache: "no-store" });
     out.pierre = `respondeu ${r.status}`;
   } catch (e) { out.pierre = `sem conexão: ${(e as Error).message}`; }
+  // Isolamento: com a sessão do próprio usuário (como o navegador), tenta ler as tabelas.
+  const sb = await supabaseServer();
+  const k = await sb.from("pierre_keys").select("user_id");
+  out.isolamento_chaves = k.error || !(k.data ?? []).length ? "ok (navegador não lê chaves)" : "FALHA: chaves visíveis";
+  const c = await sb.from("user_cache").select("user_id");
+  out.isolamento_cache = c.error || !(c.data ?? []).length ? "ok (navegador não lê cache)" : "FALHA: cache visível";
+  const s = await sb.from("user_settings").select("user_id");
+  const outros = (s.data ?? []).filter((r) => r.user_id !== g.user.id).length;
+  out.isolamento_config = s.error ? `erro: ${s.error.message}` : outros ? `FALHA: vê ${outros} conta(s) de outras pessoas` : `ok (só a sua: ${(s.data ?? []).length} linha)`;
   return NextResponse.json(out);
 }
