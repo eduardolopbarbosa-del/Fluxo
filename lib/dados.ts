@@ -5,6 +5,8 @@ import { buildData } from "@/lib/build";
 import type { Config } from "@/lib/config";
 
 const MAX_IDADE_MS = 6 * 60 * 60 * 1000;
+// Mude quando a forma de montar os dados mudar: o cache antigo é descartado automaticamente.
+const VERSAO_DADOS = 2;
 
 // Último horário em que o Pierre já deve ter sincronizado (todo dia ~00:05–00:10 de Brasília; usamos 00:15).
 function ultimaSync(agora = new Date()) {
@@ -24,9 +26,9 @@ export async function dadosDoUsuario(userId: string, cfg: Config, forcar = false
   const admin = supabaseAdmin();
   if (!forcar) {
     const { data } = await admin.from("user_cache").select("data, fetched_at").eq("user_id", userId).maybeSingle();
-    if (data && cacheValido(data.fetched_at as string)) return data.data as Record<string, unknown>;
+    if (data && cacheValido(data.fetched_at as string) && (data.data as { __v?: number })?.__v === VERSAO_DADOS) return data.data as Record<string, unknown>;
   }
-  const d = await buildData(await userKeys(userId), cfg);
+  const d = { ...(await buildData(await userKeys(userId), cfg)), __v: VERSAO_DADOS };
   await admin.from("user_cache").upsert({ user_id: userId, data: d, fetched_at: new Date().toISOString() });
   return d as unknown as Record<string, unknown>;
 }

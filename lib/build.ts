@@ -138,6 +138,35 @@ function installments(raw: Any, closing: number, excl: RegExp | null) {
   return { ins, sched, summ: { totalAmountRemaining: r2(ins.reduce((s, i) => s + i.rest, 0)), totalPurchases: ins.length, totalInstallmentsRemaining: ins.reduce((s, i) => s + i.n_tot - i.pagas, 0) } };
 }
 
+// O get-installments do Pierre às vezes fica 1 parcela atrasado. A fatura atual (get-bill) e o extrato
+// mostram a parcela que realmente está sendo cobrada; usamos isso para corrigir pagas, restante e o calendário.
+const chave = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10);
+const addMes = (ym: string, n: number) => { const y = +ym.slice(0, 4), m = +ym.slice(5, 7) - 1 + n; return `${y + Math.floor(m / 12)}-${String((m % 12 + 12) % 12 + 1).padStart(2, "0")}`; };
+function reconciliar(inst: { ins: Any[]; sched: Record<string, Any[]>; summ: Any }, card: Any, tx: Any[], conta: string) {
+  if (!card) return inst;
+  const payM: string = card.due ? card.due.slice(0, 7) : "";
+  const vistos = [
+    ...(card.items ?? []).filter((t: Any) => t.num && t.tot).map((t: Any) => ({ k: chave(t.raw), v: t.v, num: t.num, tot: t.tot })),
+    ...tx.filter((t) => t.a === conta && t.in).map((t) => ({ k: chave(t.raw), v: t.v, num: t.in[0], tot: t.in[1] })),
+  ];
+  const ins: Any[] = [];
+  for (const p of inst.ins) {
+    const k = chave(p.raw), cur = Math.max(0, ...vistos.filter((x) => x.k === k && x.tot === p.n_tot && Math.abs(x.v - p.parc) <= 0.15).map((x) => x.num));
+    if (cur > p.pagas) {
+      p.pagas = cur; p.rest = r2(p.parc * (p.n_tot - cur));
+      // refaz o calendário desta compra: parcela cur está na fatura atual (payM); as seguintes, nos meses depois
+      for (const m of Object.keys(inst.sched)) inst.sched[m] = inst.sched[m].filter((x) => !(chave(x.raw) === k && x.tot === p.n_tot && Math.abs(x.v - p.parc) <= 0.15));
+      if (payM) for (let n = cur + 1; n <= p.n_tot; n++) (inst.sched[addMes(payM, n - cur)] ??= []).push({ n: p.n, raw: p.raw, v: p.parc, num: n, tot: p.n_tot });
+      p.next = p.rest > 0 && payM ? `${addMes(payM, 1)}${card.due.slice(7)}` : null;
+    }
+    if (p.rest > 0.009) ins.push(p);
+  }
+  for (const m of Object.keys(inst.sched)) if (!inst.sched[m].length) delete inst.sched[m];
+  inst.ins = ins;
+  inst.summ = { totalAmountRemaining: r2(ins.reduce((s, i) => s + i.rest, 0)), totalPurchases: ins.length, totalInstallmentsRemaining: ins.reduce((s, i) => s + i.n_tot - i.pagas, 0) };
+  return inst;
+}
+
 const bankName = (accs: Any[]) => String(accs.find((a) => a.connectorName)?.connectorName ?? "Banco").replace(/^Banco\s+|\s+(Pessoa Física|PF)$/g, "").trim();
 const shortLabel = (lbl: string, bank: string) => lbl.replace(new RegExp(bank.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), "").trim() || "Cartão";
 
@@ -190,7 +219,7 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
   const bank1 = bankName(accs1);
   let tx = txRows(r1, "Cartão", false, excl);
   const card = accs1.some((a) => a.type === "CREDIT") ? cardInfo(r1) : null;
-  const i1 = installments(r1, Number(card?.closingDay ?? 28), excl);
+  const i1 = reconciliar(installments(r1, Number(card?.closingDay ?? 28), excl), card, tx, "Cartão");
   if (card) Object.assign(card, { sched: i1.sched, payM: card.due.slice(0, 7), label: shortLabel(card.label, bank1) });
 
   let inter: Any = null, bank2: string | null = null, saldo2 = 0;
@@ -203,7 +232,7 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
     if (accs2.some((a) => a.type === "CREDIT")) {
       const c2 = cardInfo(r2raw);
       if (c2) {
-        const i2 = installments(r2raw, Number(c2.closingDay ?? 28), excl);
+        const i2 = reconciliar(installments(r2raw, Number(c2.closingDay ?? 28), excl), c2, tx, "Inter");
         inter = { ...c2, label: shortLabel(c2.label, bank2), bank: bank2, color: "#FF7A00", inst: i2.ins, instRest: i2.summ.totalAmountRemaining, sched: i2.sched, payM: c2.due.slice(0, 7) };
       }
     }
