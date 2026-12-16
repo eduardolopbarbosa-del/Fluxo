@@ -10,6 +10,8 @@ export async function GET(req: NextRequest) {
   out.supabase_url = process.env.NEXT_PUBLIC_SUPABASE_URL ? "ok" : "faltando";
   out.anon_key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? "ok" : "faltando";
   out.service_key = process.env.SUPABASE_SERVICE_ROLE_KEY ? "ok" : "faltando";
+  out.cron_secret = (process.env.CRON_SECRET ?? "").length >= 16 ? "ok" : "faltando ou curta";
+  out.cache_seu_perfil = "—";
   try { out.encryption_key = decrypt(encrypt("teste")) === "teste" ? "ok" : "falhou"; } catch (e) { out.encryption_key = (e as Error).message; }
   try {
     const { error } = await supabaseAdmin().from("pierre_keys").select("slot").limit(1);
@@ -19,6 +21,10 @@ export async function GET(req: NextRequest) {
     const r = await fetch("https://pierre.finance/tools/api/get-accounts", { headers: { Authorization: "Bearer sk-teste" }, cache: "no-store" });
     out.pierre = `respondeu ${r.status}`;
   } catch (e) { out.pierre = `sem conexão: ${(e as Error).message}`; }
+  try {
+    const { data: c0 } = await supabaseAdmin().from("user_cache").select("fetched_at").eq("user_id", g.user.id).maybeSingle();
+    out.cache_seu_perfil = c0 ? `atualizado em ${new Date(c0.fetched_at as string).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : "ainda vazio";
+  } catch { out.cache_seu_perfil = "erro ao ler"; }
   // Isolamento: com a sessão do próprio usuário (como o navegador), tenta ler as tabelas.
   const sb = await supabaseServer();
   const k = await sb.from("pierre_keys").select("user_id");
