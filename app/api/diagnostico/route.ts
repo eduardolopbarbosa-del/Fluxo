@@ -1,0 +1,23 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { guard } from "@/lib/guard";
+import { supabaseAdmin } from "@/lib/supabase/server";
+import { encrypt, decrypt } from "@/lib/crypto";
+
+// Confere a configuração do servidor sem mostrar nenhum valor secreto. Só para usuário logado.
+export async function GET(req: NextRequest) {
+  const g = await guard(req); if (g.error) return g.error;
+  const out: Record<string, string> = {};
+  out.supabase_url = process.env.NEXT_PUBLIC_SUPABASE_URL ? "ok" : "faltando";
+  out.anon_key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? "ok" : "faltando";
+  out.service_key = process.env.SUPABASE_SERVICE_ROLE_KEY ? "ok" : "faltando";
+  try { out.encryption_key = decrypt(encrypt("teste")) === "teste" ? "ok" : "falhou"; } catch (e) { out.encryption_key = (e as Error).message; }
+  try {
+    const { error } = await supabaseAdmin().from("pierre_keys").select("slot").limit(1);
+    out.tabela_chaves = error ? `erro: ${error.message}` : "ok";
+  } catch (e) { out.tabela_chaves = `erro: ${(e as Error).message}`; }
+  try {
+    const r = await fetch("https://pierre.finance/tools/api/get-accounts", { headers: { Authorization: "Bearer sk-teste" }, cache: "no-store" });
+    out.pierre = `respondeu ${r.status}`;
+  } catch (e) { out.pierre = `sem conexão: ${(e as Error).message}`; }
+  return NextResponse.json(out);
+}
