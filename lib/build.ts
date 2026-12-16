@@ -118,7 +118,28 @@ function cardInfo(raw: Any) {
   const items = (gb.transactions ?? []).map((t: Any) => ({ id: t.id, n: clean(t.description), raw: ws(t.description), v: t.amount, d: String(t.date).slice(0, 10), iso: t.date,
     num: t.installmentNumber ?? null, tot: t.totalInstallments ?? null, kind: t.kind, cat: t.category }));
   return { label: gb.name ?? "", limit, avail, used: gb.used_credit_limit ?? r2(limit - avail), cur: gb.current_bill_amount ?? null,
-    due: String(gb.due_date ?? "").slice(0, 10), closeNext: String(gb.closing_date ?? "").slice(0, 10), closingDay: gb.closing_day ?? 28, bills, items };
+    due: String(gb.due_date ?? "").slice(0, 10), closeNext: String(gb.closing_date ?? "").slice(0, 10), closingDay: gb.closing_day ?? 28, bills, items, oficial: gb.isOfficialBillAmount === true };
+}
+
+// O Pierre projeta a parcela da fatura atual a partir da última parcela que ele viu lançada. Se um fechamento
+// não chegou no extrato, a projeção fica atrasada (ex.: mostra 3/5 quando a fatura real tem 4/5).
+// Corrige contando quantos fechamentos passaram desde a última parcela lançada.
+function corrigirProjecoes(card: Any) {
+  if (!card?.closeNext) return card;
+  const fech = [...new Set([...(card.bills ?? []).map((b: Any) => b.close), card.closeNext])].filter(Boolean).sort() as string[];
+  let removido = 0;
+  card.items = (card.items ?? []).filter((t: Any) => {
+    if (t.kind !== "projected_installment" || !t.num || !t.tot) return true;
+    const ultimo = t.num - 1, base = fech.find((c) => c >= t.d);
+    if (!base) return true;
+    const passaram = fech.filter((c) => c > base && c <= card.closeNext).length;
+    const atual = ultimo + passaram;
+    if (atual > t.tot) { removido += t.v; (card.terminadas ??= []).push({ raw: t.raw, tot: t.tot, v: t.v }); return false; } // compra já terminou
+    if (atual >= 1) t.num = atual;
+    return true;
+  });
+  if (removido && !card.oficial && typeof card.cur === "number") card.cur = r2(card.cur - removido);
+  return card;
 }
 
 function installments(raw: Any, closing: number, excl: RegExp | null) {
@@ -150,7 +171,12 @@ function reconciliar(inst: { ins: Any[]; sched: Record<string, Any[]>; summ: Any
     ...tx.filter((t) => t.a === conta && t.in).map((t) => ({ k: chave(t.raw), v: t.v, num: t.in[0], tot: t.in[1] })),
   ];
   const ins: Any[] = [];
+  const fim = (card.terminadas ?? []).map((t: Any) => ({ k: chave(t.raw), tot: t.tot, v: t.v }));
   for (const p of inst.ins) {
+    if (fim.some((f: Any) => f.k === chave(p.raw) && f.tot === p.n_tot && Math.abs(f.v - p.parc) <= 0.15)) {
+      for (const m of Object.keys(inst.sched)) inst.sched[m] = inst.sched[m].filter((x) => !(chave(x.raw) === chave(p.raw) && x.tot === p.n_tot));
+      continue; // terminou numa fatura que o Pierre não lançou
+    }
     const k = chave(p.raw), cur = Math.max(0, ...vistos.filter((x) => x.k === k && x.tot === p.n_tot && Math.abs(x.v - p.parc) <= 0.15).map((x) => x.num));
     if (cur > p.pagas) {
       p.pagas = cur; p.rest = r2(p.parc * (p.n_tot - cur));
@@ -218,7 +244,7 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
   const accs1: Any[] = r1.accounts.data ?? [];
   const bank1 = bankName(accs1);
   let tx = txRows(r1, "Cartão", false, excl);
-  const card = accs1.some((a) => a.type === "CREDIT") ? cardInfo(r1) : null;
+  const card = accs1.some((a) => a.type === "CREDIT") ? corrigirProjecoes(cardInfo(r1)) : null;
   const i1 = reconciliar(installments(r1, Number(card?.closingDay ?? 28), excl), card, tx, "Cartão");
   if (card) Object.assign(card, { sched: i1.sched, payM: card.due.slice(0, 7), label: shortLabel(card.label, bank1) });
 
@@ -230,7 +256,7 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
     tx = [...tx, ...txRows(r2raw, "Inter", true, excl, so)].sort((a, b) => a.d.localeCompare(b.d));
     saldo2 = so ? 0 : r2raw.balance?.data?.total_balance ?? 0;
     if (accs2.some((a) => a.type === "CREDIT")) {
-      const c2 = cardInfo(r2raw);
+      const c2 = corrigirProjecoes(cardInfo(r2raw));
       if (c2) {
         const i2 = reconciliar(installments(r2raw, Number(c2.closingDay ?? 28), excl), c2, tx, "Inter");
         inter = { ...c2, label: shortLabel(c2.label, bank2), bank: bank2, color: "#FF7A00", inst: i2.ins, instRest: i2.summ.totalAmountRemaining, sched: i2.sched, payM: c2.due.slice(0, 7) };
