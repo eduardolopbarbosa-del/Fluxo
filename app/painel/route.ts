@@ -20,12 +20,13 @@ export async function GET(req: NextRequest) {
   const user = await getUser();
   if (!user) return NextResponse.redirect(new URL("/login", req.url));
   if (!(await keyMeta(user.id)).length) return NextResponse.redirect(new URL("/conectar", req.url));
+  // Configuração lida aqui, ainda dentro do pedido deste usuário (cookie dele), antes de começar a enviar a página.
+  const cfg = await getConfig();
   const enc = new TextEncoder();
   const stream = new ReadableStream({
     async start(ctrl) {
       ctrl.enqueue(enc.encode(HEAD + SPLASH)); // a abertura aparece imediatamente
       try {
-        const cfg = await getConfig();
         const dados = await dadosDoUsuario(user.id, cfg);
         const payload = JSON.stringify({ ...dados, prefs: cfg.prefs ?? null, uid: user.id, email: user.email }).replace(/</g, "\\u003c");
         ctrl.enqueue(enc.encode(REST.replace("__DATA__", () => payload).replace("</body>", SPLASH_OUT + "</body>")));
