@@ -118,7 +118,8 @@ function cardInfo(raw: Any) {
   const items = (gb.transactions ?? []).map((t: Any) => ({ id: t.id, n: clean(t.description), raw: ws(t.description), v: t.amount, d: String(t.date).slice(0, 10), iso: t.date,
     num: t.installmentNumber ?? null, tot: t.totalInstallments ?? null, kind: t.kind, cat: t.category }));
   return { label: gb.name ?? "", limit, avail, used: gb.used_credit_limit ?? r2(limit - avail), cur: gb.current_bill_amount ?? null,
-    due: String(gb.due_date ?? "").slice(0, 10), closeNext: String(gb.closing_date ?? "").slice(0, 10), closingDay: gb.closing_day ?? 28, bills, items, oficial: gb.isOfficialBillAmount === true };
+    due: String(gb.due_date ?? "").slice(0, 10), closeNext: String(gb.closing_date ?? "").slice(0, 10), closingDay: gb.closing_day ?? 28, bills, items, oficial: gb.isOfficialBillAmount === true,
+    restante: typeof gb.remaining_amount === "number" ? gb.remaining_amount : null };
 }
 
 // O Pierre projeta a parcela da fatura atual a partir da última parcela que ele viu lançada. Se um fechamento
@@ -191,6 +192,27 @@ function reconciliar(inst: { ins: Any[]; sched: Record<string, Any[]>; summ: Any
   inst.ins = ins;
   inst.summ = { totalAmountRemaining: r2(ins.reduce((s, i) => s + i.rest, 0)), totalPurchases: ins.length, totalInstallmentsRemaining: ins.reduce((s, i) => s + i.n_tot - i.pagas, 0) };
   return inst;
+}
+
+
+// Pagamento adiantado da fatura aberta (feito depois do vencimento da fatura anterior).
+// O banco às vezes demora a lançar no cartão; usamos o lançamento da conta e o do cartão, sem contar duas vezes.
+function abaterPagamentos(card: Any, contaRaw: Any, cartaoNome: string, tx: Any[]) {
+  if (!card || typeof card.cur !== "number") return card;
+  const prevDue: string | undefined = card.bills?.[0]?.due;
+  if (!prevDue) return card;
+  const hoje = new Date().toISOString().slice(0, 10);
+  const doCartao = tx.filter((t) => t.a === cartaoNome && t.v < 0 && t.d > prevDue && t.d <= hoje).map((t) => ({ d: t.d, v: -t.v }));
+  const daConta = (contaRaw?.tx?.data ?? []).filter((x: Any) => x.account_type !== "CREDIT" && x.amount < 0 && x.category === "Pagamento de cartão de crédito"
+    && String(x.date).slice(0, 10) > prevDue && String(x.date).slice(0, 10) <= hoje).map((x: Any) => ({ d: String(x.date).slice(0, 10), v: -x.amount }));
+  const pagos = [...doCartao];
+  for (const p of daConta) if (!pagos.some((q) => Math.abs(q.v - p.v) < 0.01 && Math.abs(new Date(q.d).getTime() - new Date(p.d).getTime()) <= 4 * 86400000)) pagos.push(p);
+  const pago = r2(pagos.reduce((a, p) => a + p.v, 0));
+  if (pago <= 0) return card;
+  // se o Pierre já descontou (restante menor que a fatura), não desconta de novo
+  if (typeof card.restante === "number" && card.restante < card.cur - 0.01) { card.pago = r2(card.cur - card.restante); card.bruto = card.cur; card.cur = card.restante; return card; }
+  card.pago = pago; card.bruto = card.cur; card.cur = r2(Math.max(0, card.cur - pago));
+  return card;
 }
 
 const bankName = (accs: Any[]) => String(accs.find((a) => a.connectorName)?.connectorName ?? "Banco").replace(/^Banco\s+|\s+(Pessoa Física|PF)$/g, "").trim();
@@ -276,6 +298,8 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
   let accts = (cfg.contasFixas ?? []) as Any[];
   if (!accts.length && cfg.assinaturasAuto !== false) accts = detectarAssinaturas(tx);
 
+  abaterPagamentos(card, r1, "Cartão", tx);
+  if (inter && r2raw) abaterPagamentos(inter, r2raw, "Inter", tx);
   const saldo1 = r1.balance?.data?.total_balance ?? 0;
   return {
     bank1: { name: bank1 }, bank2: bank2 && !cfg.banco2SoCartao ? { name: bank2 } : null, accts, plan: cfg.planejamento ?? {}, planned: cfg.aportes ?? [], otherBills: [], manualInst: [],
