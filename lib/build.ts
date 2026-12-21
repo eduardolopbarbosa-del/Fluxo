@@ -298,8 +298,8 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
   let accts = (cfg.contasFixas ?? []) as Any[];
   if (!accts.length && cfg.assinaturasAuto !== false) accts = detectarAssinaturas(tx);
 
-  abaterPagamentos(card, r1, "Cartão", tx);
-  if (inter && r2raw) abaterPagamentos(inter, r2raw, "Inter", tx);
+  // Pagamento adiantado de fatura só é descontado se a pessoa ligar a opção (há quem pague antes só para liberar limite).
+  if (cfg.descontarPagamentoAdiantado === true) { abaterPagamentos(card, r1, "Cartão", tx); if (inter && r2raw) abaterPagamentos(inter, r2raw, "Inter", tx); }
   const saldo1 = r1.balance?.data?.total_balance ?? 0;
   return {
     bank1: { name: bank1 }, bank2: bank2 && !cfg.banco2SoCartao ? { name: bank2 } : null, accts, plan: cfg.planejamento ?? {}, planned: cfg.aportes ?? [], otherBills: [], manualInst: [],

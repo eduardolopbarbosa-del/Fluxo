@@ -12,6 +12,7 @@ export type Config = {
   descricoes?: Record<string, string>;
   assinaturasAuto?: boolean;
   banco2SoCartao?: boolean;
+  descontarPagamentoAdiantado?: boolean;
   prefs?: Record<string, unknown>;
   [k: string]: unknown;
 };
