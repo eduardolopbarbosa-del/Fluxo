@@ -116,6 +116,13 @@ label.sl{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:7
 .glass-plus:hover{background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,.09))}
 .glass-plus:active{transform:scale(.94)}
 .glass-plus:focus-visible{outline:2px solid #9DB8FF;outline-offset:2px}
+.toast{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top,0px));z-index:9000;transform:translate(-50%,-140%);opacity:0;display:flex;align-items:center;gap:10px;padding:12px 16px 12px 12px;border-radius:18px;width:max-content;max-width:calc(100% - 32px);color:#fff;font-weight:700;font-size:14px;
+ background:linear-gradient(180deg,rgba(40,44,56,.72),rgba(22,25,33,.78));border:1px solid rgba(255,255,255,.14);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 14px 34px rgba(0,0,0,.45);transition:transform .5s cubic-bezier(.32,1.28,.48,1),opacity .35s ease}
+.toast.on{transform:translate(-50%,0);opacity:1}
+.toast .tk{width:28px;height:28px;border-radius:50%;background:#2FD18B;display:grid;place-items:center;flex:none}
+.toast small{display:block;font-weight:500;font-size:12px;color:#B9BFCC;margin-top:1px}
+@media(prefers-reduced-motion:reduce){.toast{transition:opacity .2s}}
 </style>
 </head>
 <body>
@@ -407,6 +414,9 @@ function placeInd(){const nav=phone.querySelector('.nav');if(!nav)return;const i
  if(_indIdx===null||_indIdx===i){ind.style.transition='none';at(i);void ind.offsetWidth;ind.style.transition='';_indIdx=i;return}
  ind.style.transition='none';at(_indIdx);void ind.offsetWidth;ind.style.transition='';at(i);ind.classList.remove('moving');void ind.offsetWidth;ind.classList.add('moving');_indIdx=i}
 addEventListener('resize',()=>{_indIdx=null;placeInd()});
+// Aviso tipo notificação (ex.: depois de importar as configurações)
+function toast(title,sub){const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span class="tk"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.2 4.2L19 7" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>${esc(title)}${sub?`<small>${esc(sub)}</small>`:''}</span>`;document.body.appendChild(t);requestAnimationFrame(()=>requestAnimationFrame(()=>t.classList.add('on')));setTimeout(()=>{t.classList.remove('on');setTimeout(()=>t.remove(),600)},3600)}
+{const q=new URLSearchParams(location.search),av=q.get('aviso');if(av){history.replaceState(null,'',location.pathname);const msgs={importado:['Configurações importadas','O app já foi atualizado com elas.']};const m=msgs[av];if(m)setTimeout(()=>toast(m[0],m[1]),window.__splashT!==undefined?1300:200)}}
 phone.addEventListener('submit',e=>{const f=e.target.closest('.fixf');if(!f)return;e.preventDefault();const k=f.dataset.k,c=k==='inter'?D.inter:D.card,raw=String((f.querySelector('input')||{}).value||'').replace(/[^0-9,.-]/g,''),v=parseFloat(raw.includes(',')?raw.replace(/\./g,'').replace(',','.'):raw);if(!c||!(v>=0))return;(S.fatFix||(S.fatFix={}))[k+'|'+(c.due||'')]=Math.round(v*100)/100;applyIgn();saveP();draw(false,'soft')});
 {const t0=Date.now();const fresh=()=>{if(document.visibilityState!=='visible')return;const old=Date.now()-t0>30*60e3,newDay=new Date(t0).toDateString()!==new Date().toDateString();if(old||newDay)location.reload()};document.addEventListener('visibilitychange',fresh);addEventListener('pageshow',e=>{if(e.persisted)location.reload()})}
 let _drag=null,_noClick=false;

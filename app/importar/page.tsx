@@ -1,12 +1,10 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Brand } from "../components";
 
 type Cfg = { contasFixas?: unknown[]; regras?: unknown[]; aportes?: unknown[]; planejamento?: Record<string, unknown> };
 
 export default function Importar() {
-  const router = useRouter();
   const [cfg, setCfg] = useState<Cfg | null>(null);
   const [nome, setNome] = useState("");
   const [msg, setMsg] = useState<{ t: "ok" | "err"; m: string } | null>(null);
@@ -28,8 +26,8 @@ export default function Importar() {
     const j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setMsg({ t: "err", m: j.erro ?? "Algo deu errado." }); return; }
-    setMsg({ t: "ok", m: "Configurações importadas para a sua conta." });
-    router.refresh();
+    setMsg({ t: "ok", m: "Configurações importadas! Voltando para o app…" });
+    location.replace("/painel?aviso=importado"); // volta sozinho para a tela inicial, com aviso
   }
 
   return (
@@ -48,7 +46,7 @@ export default function Importar() {
         )}
         {msg && <div className={`msg ${msg.t}`}>{msg.m}</div>}
         <button className="btn" disabled={!cfg || busy} onClick={salvar}>{busy ? "Salvando…" : "Importar para minha conta"}</button>
-        <a href="/painel" className="btn ghost">Voltar para o app</a>
+        <button type="button" className="btn ghost" onClick={() => location.replace("/painel")}>Voltar para o app</button>
       </div>
     </main>
   );
