@@ -154,7 +154,7 @@ S.lim={};S.plan={};S.accEdit={};S.accDel={};S.accNew=[];S.theme='dark';S.accent=
 const ORIG={tx:new Map(D.tx.map(t=>[t.id,{k:t.k,c:t.c}])),cur:{card:D.card?D.card.cur:null,inter:D.inter?D.inter.cur:null}};
 const IGN_CAT='Não conta (reembolso)';
 function applyIgn(){const ig=new Set(S.ign||[]);D.tx.forEach(t=>{const o=ORIG.tx.get(t.id);if(ig.has(t.id)){t.k='interno';t.c=IGN_CAT}else if(o){t.k=o.k;t.c=o.c}});
- [['card',D.card],['inter',D.inter]].forEach(([k,c])=>{if(!c||ORIG.cur[k]==null)return;const ex=(c.items||[]).filter(i=>ig.has(i.id)).reduce((a,i)=>a+i.v,0);c.cur=Math.max(0,Math.round((ORIG.cur[k]-ex)*100)/100);c.ign=ex})}
+ [['card',D.card],['inter',D.inter]].forEach(([k,c])=>{if(!c||ORIG.cur[k]==null)return;const ex=(c.items||[]).filter(i=>ig.has(i.id)||i.naoConta).reduce((a,i)=>a+i.v,0);c.cur=Math.max(0,Math.round((ORIG.cur[k]-ex)*100)/100);c.ign=ex})}
 applyIgn();
 const LOAN=['Devolução de empréstimo','Empréstimo recebido'];
 const inPer=(t,w)=>mon(t.d)===S.m&&(w<0||day(t.d)>=WK[w][0]&&day(t.d)<=WK[w][1]);

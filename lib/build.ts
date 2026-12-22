@@ -36,7 +36,7 @@ const CAT_FALLBACK: [RegExp, string][] = [[/ANTHROPIC|OPENAI|NETFLIX|SPOTIFY|APP
 
 // ---------- regras do usuário (config) ----------
 type Regra = { nome?: string; se?: Record<string, Any>; entao?: Record<string, Any> };
-function compileRegras(cfg: Config) {
+export function compileRegras(cfg: Config) {
   return ((cfg.regras ?? []) as Regra[]).map((r) => {
     const se = r.se ?? {};
     let texto: RegExp | null = null, cat: RegExp | null = null;
@@ -46,7 +46,7 @@ function compileRegras(cfg: Config) {
 }
 
 // o: objeto com n, raw, v, e categoria em "c" (movimentação) ou "cat" (item de fatura/parcela)
-function aplicar(o: Any, regras: ReturnType<typeof compileRegras>, ajustes: Record<string, Any>) {
+export function aplicar(o: Any, regras: ReturnType<typeof compileRegras>, ajustes: Record<string, Any>) {
   const ck = "c" in o ? "c" : "cat";
   if (o.id && ajustes[o.id]) { const a = ajustes[o.id]; if (a.tipo) o.k = a.tipo; if (a.categoria) o[ck] = a.categoria; }
   for (const r of regras) {
@@ -65,6 +65,8 @@ function aplicar(o: Any, regras: ReturnType<typeof compileRegras>, ajustes: Reco
     if (e.sub) o.sc = e.sub;
     if (e.tipo && o.k !== undefined) o.k = e.tipo;
     if (typeof e.fator === "number" && typeof o.v === "number" && o.k === "gasto") { o.v = r2(o.v * e.fator); o.s = true; }
+    // não conta: alguém vai reembolsar; sai dos gastos e do valor a pagar da fatura
+    if (e.naoConta === true) { o.naoConta = true; if (o.k !== undefined) o.k = "interno"; o[ck] = e.categoria || "Não conta (reembolso)"; }
   }
   return o;
 }
@@ -289,7 +291,8 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
   // regras do usuário em tudo: extrato, itens da fatura, parcelas e compromissos
   tx.forEach((t) => aplicar(t, regras, ajustes));
   for (const c of [card, inter]) if (c) {
-    c.items.forEach((t: Any) => aplicar(t, regras, ajustes));
+    const contaCartao = c === inter ? "Inter" : "Cartão";
+    c.items.forEach((t: Any) => { t.a = contaCartao; aplicar(t, regras, ajustes); });
     Object.values(c.sched as Record<string, Any[]>).forEach((l) => l.forEach((t) => { t.n = aplicar({ ...t, cat: "" }, regras, ajustes).n; }));
   }
   i1.ins.forEach((t) => { t.n = aplicar({ ...t, cat: "" }, regras, ajustes).n; });
@@ -300,11 +303,15 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
 
   // Pagamento adiantado de fatura: por padrão NÃO é descontado (há quem pague antes só para liberar limite).
   // O Pierre já desconta sozinho no valor da fatura atual; aqui devolvemos o valor cheio (soma das compras e parcelas).
-  if (cfg.descontarPagamentoAdiantado === true) { abaterPagamentos(card, r1, "Cartão", tx); if (inter && r2raw) abaterPagamentos(inter, r2raw, "Inter", tx); }
-  else for (const c of [card, inter]) {
+  for (const [c, raw, nome] of [[card, r1, "Cartão"], [inter, r2raw, "Inter"]] as [Any, Any, string][]) {
     if (!c || c.oficial || typeof c.cur !== "number") continue;
     const cheio = r2((c.items ?? []).reduce((a: number, t: Any) => a + (t.v ?? 0), 0));
-    if (cheio > c.cur + 0.01) c.cur = cheio;
+    const jaDescontado = r2(Math.max(0, cheio - c.cur)); // o Pierre já desconta pagamentos lançados no cartão
+    c.cur = cheio;
+    if (cfg.descontarPagamentoAdiantado === true) {
+      c.restante = null; abaterPagamentos(c, raw, nome, tx); // soma pagamentos do cartão + da conta (sem contar duas vezes)
+      if (!c.pago && jaDescontado > 0) { c.pago = jaDescontado; c.bruto = cheio; c.cur = r2(cheio - jaDescontado); }
+    }
   }
   const saldo1 = r1.balance?.data?.total_balance ?? 0;
   return {
