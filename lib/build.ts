@@ -308,7 +308,7 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
     const cheio = r2((c.items ?? []).reduce((a: number, t: Any) => a + (t.v ?? 0), 0));
     const jaDescontado = r2(Math.max(0, cheio - c.cur)); // o Pierre já desconta pagamentos lançados no cartão
     c.cur = cheio;
-    if (cfg.descontarPagamentoAdiantado === true) {
+    if (cfg.descontarPagamentoAdiantado !== false) { // padrão: valor real (desconta o que já foi pago)
       c.restante = null; abaterPagamentos(c, raw, nome, tx); // soma pagamentos do cartão + da conta (sem contar duas vezes)
       if (!c.pago && jaDescontado > 0) { c.pago = jaDescontado; c.bruto = cheio; c.cur = r2(cheio - jaDescontado); }
     }
