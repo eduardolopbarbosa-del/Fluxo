@@ -127,7 +127,7 @@ function cardInfo(raw: Any) {
 // O Pierre projeta a parcela da fatura atual a partir da última parcela que ele viu lançada. Se um fechamento
 // não chegou no extrato, a projeção fica atrasada (ex.: mostra 3/5 quando a fatura real tem 4/5).
 // Corrige contando quantos fechamentos passaram desde a última parcela lançada.
-function corrigirProjecoes(card: Any) {
+export function corrigirProjecoes(card: Any) {
   if (!card?.closeNext) return card;
   const fech = [...new Set([...(card.bills ?? []).map((b: Any) => b.close), card.closeNext])].filter(Boolean).sort() as string[];
   let removido = 0;
@@ -302,7 +302,8 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
   const accs1: Any[] = r1.accounts.data ?? [];
   const bank1 = bankName(accs1);
   let tx = txRows(r1, "Cartão", false, excl);
-  const card = accs1.some((a) => a.type === "CREDIT") ? corrigirProjecoes(cardInfo(r1)) : null;
+  // Obs.: a "correção" das parcelas projetadas foi desligada: o banco confirmou que a projeção do Pierre estava certa.
+  const card = accs1.some((a) => a.type === "CREDIT") ? cardInfo(r1) : null;
   const i1 = reconciliar(installments(r1, Number(card?.closingDay ?? 28), excl), card, tx, "Cartão");
   if (card) Object.assign(card, { sched: i1.sched, payM: card.due.slice(0, 7), label: shortLabel(card.label, bank1) });
 
@@ -314,7 +315,7 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
     tx = [...tx, ...txRows(r2raw, "Inter", true, excl, so)].sort((a, b) => a.d.localeCompare(b.d));
     saldo2 = so ? 0 : r2raw.balance?.data?.total_balance ?? 0;
     if (accs2.some((a) => a.type === "CREDIT")) {
-      const c2 = corrigirProjecoes(cardInfo(r2raw));
+      const c2 = cardInfo(r2raw);
       if (c2) {
         const i2 = reconciliar(installments(r2raw, Number(c2.closingDay ?? 28), excl), c2, tx, "Inter");
         inter = { ...c2, label: shortLabel(c2.label, bank2), bank: bank2, color: "#FF7A00", inst: i2.ins, instRest: i2.summ.totalAmountRemaining, sched: i2.sched, payM: c2.due.slice(0, 7) };
