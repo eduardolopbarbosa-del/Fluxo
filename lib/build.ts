@@ -18,6 +18,7 @@ export function clean(desc: string): string {
   const full = ws(desc);
   let m = full.match(/^PIX ENVIADO (.+)/i); if (m) return "Pix para " + title(m[1]);
   m = full.match(/^PIX RECEBIDO (.+)/i); if (m) return "Pix de " + title(m[1]);
+  m = full.match(/^DEBITO VISA ELECTRON BRASIL(?: \d+\/\d+)? (.+)/i); if (m) return clean(m[1]);
   const parts = desc.trim().split(/\s{2,}/);
   let d = fixedWidth(desc) ? ws(desc.slice(0, 22)) : ws(parts.length > 1 && parts[0].length >= 3 ? parts[0] : desc);
   const rules: [RegExp, string][] = [[/^UBER.*/i, "Uber"], [/^DL\s+UBERRIDES.*/i, "Uber"], [/^99\*?$/i, "99"], [/^IFD\*?\s?IFOOD CLUB/i, "iFood Club"], [/^IFD\*?\s?iFood/i, "iFood"],
@@ -93,11 +94,13 @@ function txRows(raw: Any, cardName: string, bank2: boolean, excl: RegExp | null,
     if (isCard) { k = a > 0 ? "gasto" : "interno"; v = a; cat = k === "interno" ? "Pagamento de cartão de crédito" : cat || "Outros"; }
     else {
       v = -a;
-      if (a < 0) { k = ["Transferência mesma titularidade", "Pagamento de cartão de crédito", "Investimentos"].includes(cat ?? "") ? "interno" : "gasto"; cat = cat || "Pix enviado"; }
+      const debito = /^DEBITO VISA ELECTRON/i.test(String(x.description).trim());
+      if (a < 0) { k = ["Transferência mesma titularidade", "Pagamento de cartão de crédito", "Investimentos"].includes(cat ?? "") ? "interno" : "gasto"; cat = cat || (debito ? "Compras no débito" : "Pix enviado"); if (debito && cat === "Transferências") cat = "Compras no débito"; }
       else { k = ["Renda fixa", "Transferência mesma titularidade"].includes(cat ?? "") ? "interno" : "entrada"; cat = cat || "Outras entradas"; }
     }
     if (cat === "Transferência - PIX") cat = "Pix recebido";
-    if (cat === "Transferências" && k === "gasto") cat = "Pix enviado";
+    if (cat === "Transferências" && k === "gasto") cat = /^DEBITO VISA ELECTRON/i.test(String(x.description).trim()) ? "Compras no débito" : "Pix enviado";
+    if (!isCard && k === "gasto" && cat === "Compras no débito") { const f = CAT_FALLBACK.find(([re]) => re.test(String(x.description))); if (f) cat = f[1]; }
     if (excl && excl.test(x.description) && isCard) { /* compra cancelada: mantém no extrato */ }
     const cc = x.credit_card_data ?? {};
     const desc = String(x.description);
@@ -333,6 +336,16 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
   i1.ins.forEach((t) => { t.n = aplicar({ ...t, cat: "" }, regras, ajustes).n; });
   inter?.inst?.forEach((t: Any) => { t.n = aplicar({ ...t, cat: "" }, regras, ajustes).n; });
 
+  // Pix que uma regra marcou como pagamento de fatura do 2º banco só é interno se o dinheiro entrou lá (mesmo valor, até 2 dias).
+  if (r2raw) {
+    const entradas2 = (r2raw.tx?.data ?? []).filter((x: Any) => x.account_type !== "CREDIT" && x.amount > 0).map((x: Any) => ({ d: String(x.date).slice(0, 10), v: x.amount }));
+    const desde2 = entradas2.length ? entradas2.map((e: Any) => e.d).sort()[0] : null;
+    if (desde2) for (const t of tx) {
+      if (t.a !== "Conta" || t.b === 2 || t.k !== "interno" || !/fatura/i.test(String(t.c)) || t.d < desde2) continue;
+      const ok = entradas2.some((e: Any) => Math.abs(e.v - t.v) < 0.01 && Math.abs(new Date(e.d).getTime() - new Date(t.d).getTime()) <= 2 * 86400000);
+      if (!ok) { t.k = "gasto"; t.c = "Pix enviado"; t.nota = "Não chegou na conta do 2º banco, então não é pagamento de fatura"; }
+    }
+  }
   let accts = (cfg.contasFixas ?? []) as Any[];
   if (!accts.length && cfg.assinaturasAuto !== false) accts = detectarAssinaturas(tx);
 
