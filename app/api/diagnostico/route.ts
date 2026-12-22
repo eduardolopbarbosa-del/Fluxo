@@ -25,6 +25,13 @@ export async function GET(req: NextRequest) {
     const { data: c0 } = await supabaseAdmin().from("user_cache").select("fetched_at").eq("user_id", g.user.id).maybeSingle();
     out.cache_seu_perfil = c0 ? `atualizado em ${new Date(c0.fetched_at as string).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : "ainda vazio";
   } catch { out.cache_seu_perfil = "erro ao ler"; }
+  try {
+    const { getConfig } = await import("@/lib/config");
+    const cfg = await getConfig();
+    out.config_contas_fixas = String((cfg.contasFixas ?? []).length);
+    out.config_regras = String((cfg.regras ?? []).length);
+    out.config_aportes_de_cobranca = ((cfg as Record<string, unknown>).aportesDeCobranca as { nome: string }[] | undefined)?.map((a) => a.nome).join(", ") || "nenhum (importe o fluxo_config.json mais recente)";
+  } catch { out.config_contas_fixas = "erro ao ler"; }
   // Isolamento: com a sessão do próprio usuário (como o navegador), tenta ler as tabelas.
   const sb = await supabaseServer();
   const k = await sb.from("pierre_keys").select("user_id");

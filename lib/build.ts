@@ -233,8 +233,15 @@ async function cotacaoDolar(): Promise<number | null> {
     const r = await fetch(url, { cache: "no-store" });
     const j = await r.json();
     const v = j?.value?.[j.value.length - 1]?.cotacaoVenda;
-    return typeof v === "number" ? v : null;
-  } catch { return null; }
+    if (typeof v === "number") return v;
+  } catch { /* tenta a próxima fonte */ }
+  try {
+    const r = await fetch("https://open.er-api.com/v6/latest/USD", { cache: "no-store" });
+    const j = await r.json();
+    const v = j?.rates?.BRL;
+    if (typeof v === "number") return v;
+  } catch { /* sem cotação */ }
+  return null;
 }
 
 // Aporte calculado a partir de uma cobrança no cartão (ex.: (Apple − valor do caixa) ÷ 3).
@@ -250,10 +257,10 @@ async function aportesDeCobranca(cfg: Config, tx: Any[], cards: Any[]) {
     const casa = (o: Any) => re.test(`${o.raw ?? ""} ${o.n ?? ""}`) && Math.abs(o.v) > (a.valorMaiorQue ?? 0) && (!a.desde || String(o.d) >= a.desde);
     const achado = (card?.items ?? []).find(casa) ?? tx.find((t) => t.a === conta && casa(t));
     let base: number | null = achado ? Math.abs(achado.v) : null, estimado = false;
-    if (base === null && a.dolares) { if (usd === undefined) usd = await cotacaoDolar(); if (usd) { base = r2(a.dolares * usd); estimado = true; } }
+    if (base === null && a.dolares) { if (usd === undefined) usd = await cotacaoDolar(); const cot = usd ?? (a as Any).cotacaoReserva ?? 5.7; base = r2(a.dolares * cot); estimado = true; usd = usd ?? null; if (!usd) (a as Any)._cot = cot; }
     if (base === null) continue;
     const parte = r2(Math.max(0, base - (a.menos ?? 0)) / (a.dividirPor || 1));
-    out.push({ n: a.nome, v: parte, base, menos: a.menos ?? 0, div: a.dividirPor || 1, estimado, cotacao: estimado ? usd : null, payM: card?.due ? String(card.due).slice(0, 7) : null, inter: conta === "Inter" });
+    out.push({ n: a.nome, v: parte, base, menos: a.menos ?? 0, div: a.dividirPor || 1, estimado, cotacao: estimado ? (usd ?? (a as Any)._cot ?? null) : null, payM: card?.due ? String(card.due).slice(0, 7) : null, inter: conta === "Inter" });
   }
   return out;
 }
