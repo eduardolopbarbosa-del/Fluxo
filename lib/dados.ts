@@ -6,7 +6,7 @@ import type { Config } from "@/lib/config";
 
 const MAX_IDADE_MS = 6 * 60 * 60 * 1000;
 // Mude quando a forma de montar os dados mudar: o cache antigo é descartado automaticamente.
-const VERSAO_DADOS = 5;
+const VERSAO_DADOS = 6;
 
 // Último horário em que o Pierre já deve ter sincronizado (todo dia ~00:05–00:10 de Brasília; usamos 00:15).
 function ultimaSync(agora = new Date()) {
