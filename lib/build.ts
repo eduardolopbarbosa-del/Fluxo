@@ -35,6 +35,9 @@ export function clean(desc: string): string {
 const CAT_FALLBACK: [RegExp, string][] = [[/ANTHROPIC|OPENAI|NETFLIX|SPOTIFY|APPLE\.COM|GOOGLE\*/i, "Assinaturas"], [/WELLHUB|GYMPASS|SMARTFIT|ACADEMIA/i, "Academia"],
   [/MERCADO ?LIVRE|SHOPEE|AMAZON|SHEIN|ALIEXPRESS/i, "Compras online"], [/TICKET|SYMPLA|INGRESSO/i, "Lazer"], [/UBER|99APP|^99/i, "Táxi e transporte privado urbano"], [/IFD\*|IFOOD/i, "Delivery de alimentos"]];
 
+// Categoria errada vinda do banco para estabelecimentos conhecidos.
+const CAT_FIX: [RegExp, string][] = [[/MASTER ?FOOD/i, "Restaurantes, bares e lanchonetes"]];
+
 // ---------- regras do usuário (config) ----------
 type Regra = { nome?: string; se?: Record<string, Any>; entao?: Record<string, Any> };
 export function compileRegras(cfg: Config) {
@@ -106,6 +109,7 @@ function txRows(raw: Any, cardName: string, bank2: boolean, excl: RegExp | null,
     const desc = String(x.description);
     const row: Any = { id: x.id, iso: cc.purchaseDate || x.date, raw: ws(x.description), in: cc.installmentNumber ? [cc.installmentNumber, cc.totalInstallments] : null,
       d: x.date.slice(0, 10), n: clean(x.description), c: cat, v: r2(v), a: isCard ? cardName : "Conta", k, p: x.status === "PENDING", s: false };
+    { const f = CAT_FIX.find(([re]) => re.test(desc)); if (f && row.k === "gasto") row.c = f[1]; }
     if (isCard && fixedWidth(desc)) row.city = title(ws(desc.slice(22, 35))) || undefined;
     if (isCard && k === "gasto" && (!x.category || cat === "Outros")) { const f = CAT_FALLBACK.find(([re]) => re.test(desc)); if (f) row.c = f[1]; }
     if (!isCard && bank2) row.b = 2;
