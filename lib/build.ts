@@ -217,6 +217,40 @@ function abaterPagamentos(card: Any, contaRaw: Any, cartaoNome: string, tx: Any[
   return card;
 }
 
+// Cotação do dólar (PTAX venda do Banco Central, último dia útil) para estimar cobranças em dólar que ainda não chegaram.
+async function cotacaoDolar(): Promise<number | null> {
+  try {
+    const f = (d: Date) => `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}-${d.getFullYear()}`;
+    const fim = new Date(), ini = new Date(Date.now() - 10 * 86400000);
+    const url = `https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoDolarPeriodo(dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)?@dataInicial='${f(ini)}'&@dataFinalCotacao='${f(fim)}'&$format=json`;
+    const r = await fetch(url, { cache: "no-store" });
+    const j = await r.json();
+    const v = j?.value?.[j.value.length - 1]?.cotacaoVenda;
+    return typeof v === "number" ? v : null;
+  } catch { return null; }
+}
+
+// Aporte calculado a partir de uma cobrança no cartão (ex.: (Apple − valor do caixa) ÷ 3).
+type AporteCobranca = { nome: string; texto: string; conta?: string; valorMaiorQue?: number; menos?: number; dividirPor?: number; dolares?: number; desde?: string };
+async function aportesDeCobranca(cfg: Config, tx: Any[], cards: Any[]) {
+  const lista = ((cfg as Any).aportesDeCobranca ?? []) as AporteCobranca[];
+  if (!lista.length) return [];
+  let usd: number | null | undefined;
+  const out: Any[] = [];
+  for (const a of lista) {
+    let re: RegExp; try { re = new RegExp(a.texto, "i"); } catch { continue; }
+    const conta = a.conta ?? "Inter", card = cards.find((c) => c && (conta === "Inter" ? c === cards[1] : c === cards[0]));
+    const casa = (o: Any) => re.test(`${o.raw ?? ""} ${o.n ?? ""}`) && Math.abs(o.v) > (a.valorMaiorQue ?? 0) && (!a.desde || String(o.d) >= a.desde);
+    const achado = (card?.items ?? []).find(casa) ?? tx.find((t) => t.a === conta && casa(t));
+    let base: number | null = achado ? Math.abs(achado.v) : null, estimado = false;
+    if (base === null && a.dolares) { if (usd === undefined) usd = await cotacaoDolar(); if (usd) { base = r2(a.dolares * usd); estimado = true; } }
+    if (base === null) continue;
+    const parte = r2(Math.max(0, base - (a.menos ?? 0)) / (a.dividirPor || 1));
+    out.push({ n: a.nome, v: parte, base, menos: a.menos ?? 0, div: a.dividirPor || 1, estimado, cotacao: estimado ? usd : null, payM: card?.due ? String(card.due).slice(0, 7) : null, inter: conta === "Inter" });
+  }
+  return out;
+}
+
 const bankName = (accs: Any[]) => String(accs.find((a) => a.connectorName)?.connectorName ?? "Banco").replace(/^Banco\s+|\s+(Pessoa Física|PF)$/g, "").trim();
 const shortLabel = (lbl: string, bank: string) => lbl.replace(new RegExp(bank.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), "").trim() || "Cartão";
 
@@ -313,10 +347,11 @@ export async function buildData(keys: { slot: number; key: string }[], cfg: Conf
       if (!c.pago && jaDescontado > 0) { c.pago = jaDescontado; c.bruto = cheio; c.cur = r2(cheio - jaDescontado); }
     }
   }
+  const aportesCob = await aportesDeCobranca(cfg, tx, [card, inter]);
   const saldo1 = r1.balance?.data?.total_balance ?? 0;
   return {
     bank1: { name: bank1 }, bank2: bank2 && !cfg.banco2SoCartao ? { name: bank2 } : null, accts, plan: cfg.planejamento ?? {}, planned: cfg.aportes ?? [], otherBills: [], manualInst: [],
     inter, card, updated: r1.tx.timestamp ?? new Date().toISOString(), saldo: r2(saldo1 + saldo2), saldo1, saldo2,
-    fatura: card?.cur ?? 0, tx, inst: i1.ins, instSum: i1.summ, desc: cfg.descricoes ?? {},
+    fatura: card?.cur ?? 0, tx, inst: i1.ins, instSum: i1.summ, desc: cfg.descricoes ?? {}, aportesCob,
   };
 }
