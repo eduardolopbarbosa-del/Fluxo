@@ -256,11 +256,23 @@ async function aportesDeCobranca(cfg: Config, tx: Any[], cards: Any[]) {
     const conta = a.conta ?? "Inter", card = cards.find((c) => c && (conta === "Inter" ? c === cards[1] : c === cards[0]));
     const casa = (o: Any) => re.test(`${o.raw ?? ""} ${o.n ?? ""}`) && Math.abs(o.v) > (a.valorMaiorQue ?? 0) && (!a.desde || String(o.d) >= a.desde);
     const achado = (card?.items ?? []).find(casa) ?? tx.find((t) => t.a === conta && casa(t));
-    let base: number | null = achado ? Math.abs(achado.v) : null, estimado = false;
-    if (base === null && a.dolares) { if (usd === undefined) usd = await cotacaoDolar(); const cot = usd ?? (a as Any).cotacaoReserva ?? 5.7; base = r2(a.dolares * cot); estimado = true; usd = usd ?? null; if (!usd) (a as Any)._cot = cot; }
+    let base: number | null = achado ? Math.abs(achado.v) : null, estimado = false, iof = 0;
+    if (achado) {
+      // IOF da compra internacional (3,5%) lançado junto: faz parte do custo e também não conta na fatura
+      const dia = (o: Any) => new Date(String(o.d)).getTime();
+      const iofItem = [...(card?.items ?? []), ...tx.filter((t) => t.a === conta)].find((o: Any) => /IOF/i.test(`${o.raw ?? ""} ${o.n ?? ""}`) && Math.abs(Math.abs(o.v) - base! * 0.035) <= 0.15 && Math.abs(dia(o) - dia(achado)) <= 4 * 86400000);
+      if (iofItem) iof = Math.abs(iofItem.v);
+      for (const o of [...(card?.items ?? []), ...tx]) if (iofItem && (o.id === iofItem.id || (o.raw === iofItem.raw && Math.abs(o.v - iofItem.v) < 0.01))) { o.naoConta = true; if (o.k !== undefined) { o.k = "interno"; o.c = "Reembolso Streia"; } }
+    }
+    if (base === null && a.dolares) {
+      // estimativa: dólar oficial + spread do cartão (~5%) e IOF de 3,5%, até a cobrança real chegar
+      if (usd === undefined) usd = await cotacaoDolar(); const cot = usd ?? (a as Any).cotacaoReserva ?? 5.7;
+      base = r2(a.dolares * cot * 1.05); iof = r2(base * 0.035); estimado = true; usd = usd ?? null; if (!usd) (a as Any)._cot = cot;
+    }
     if (base === null) continue;
-    const parte = r2(Math.max(0, base - (a.menos ?? 0)) / (a.dividirPor || 1));
-    out.push({ n: a.nome, v: parte, base, menos: a.menos ?? 0, div: a.dividirPor || 1, estimado, cotacao: estimado ? (usd ?? (a as Any)._cot ?? null) : null, payM: card?.due ? String(card.due).slice(0, 7) : null, inter: conta === "Inter" });
+    const total = r2(base + iof);
+    const parte = r2(Math.max(0, total - (a.menos ?? 0)) / (a.dividirPor || 1));
+    out.push({ n: a.nome, v: parte, base: total, compra: base, iof, menos: a.menos ?? 0, div: a.dividirPor || 1, estimado, cotacao: estimado ? (usd ?? (a as Any)._cot ?? null) : null, payM: card?.due ? String(card.due).slice(0, 7) : null, inter: conta === "Inter" });
   }
   return out;
 }
